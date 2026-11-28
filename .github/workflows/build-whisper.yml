@@ -1,0 +1,76 @@
+
+name: Build Whisper WebAssembly
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - "whisper/**"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout test repository
+        uses: actions/checkout@v4
+
+      - name: Checkout official whisper.cpp
+        uses: actions/checkout@v4
+        with:
+          repository: ggml-org/whisper.cpp
+          ref: master
+          path: whisper-src
+
+      - name: Setup Emscripten
+        uses: emscripten-core/setup-emsdk@v16
+        with:
+          version: 4.0.23
+
+      - name: Build Whisper WASM
+        run: |
+          emcmake cmake -S whisper-src -B whisper-src/build-em \
+            -DWHISPER_BUILD_EXAMPLES=ON \
+            -DWHISPER_BUILD_TESTS=OFF \
+            -DWHISPER_BUILD_SERVER=OFF \
+            -DWHISPER_WASM_SINGLE_FILE=OFF
+
+          cmake --build whisper-src/build-em \
+            --target libmain --parallel 2
+
+      - name: Prepare website files
+        run: |
+          mkdir -p whisper
+
+          cp -a whisper-src/build-em/bin/whisper.wasm/. whisper/
+
+          cp whisper-src/build-em/bin/libmain.js whisper/main.js
+
+          cp whisper-src/build-em/bin/libmain.wasm whisper/libmain.wasm
+
+          sed -i '/coi-serviceworker.js/d' whisper/index.html
+
+          echo "Checking file sizes..."
+          find whisper -type f -exec ls -lh {} \;
+
+          find whisper -type f -size +25M -print -quit | grep -q . && {
+            echo "ERROR: File exceeds Cloudflare Pages limit."
+            exit 1
+          } || true
+
+      - name: Commit generated files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add whisper/
+
+          if ! git diff --cached --quiet; then
+            git commit -m "Build Whisper WebAssembly runtime"
+            git push
+          fi
