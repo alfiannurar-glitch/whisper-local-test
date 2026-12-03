@@ -245,6 +245,83 @@
                 }
             }
 
+            
+            // WHISPER_DIAGNOSTIC_PANEL
+            function diagnosticLog(message, detail) {
+                var panel = document.getElementById('diagnostic-log');
+                var line = new Date().toLocaleTimeString() + ' | ' + message;
+
+                if (detail !== undefined) {
+                    try {
+                        line += '\n' + (
+                            typeof detail === 'string'
+                                ? detail
+                                : JSON.stringify(detail, null, 2)
+                        );
+                    } catch (e) {
+                        line += '\n' + String(detail);
+                    }
+                }
+
+                console.error('[Whisper Diagnostic]', line);
+
+                if (panel) {
+                    panel.textContent += line + '\n\n';
+                    panel.scrollTop = panel.scrollHeight;
+                }
+            }
+
+            function diagnosticEnvironment() {
+                var info = {
+                    userAgent: navigator.userAgent,
+                    deviceMemoryGB: navigator.deviceMemory || 'Tidak tersedia',
+                    hardwareConcurrency: navigator.hardwareConcurrency || 'Tidak tersedia',
+                    wasmSupported: typeof WebAssembly !== 'undefined',
+                    crossOriginIsolated: window.crossOriginIsolated,
+                    screen: screen.width + 'x' + screen.height,
+                    viewport: window.innerWidth + 'x' + window.innerHeight
+                };
+
+                if (performance.memory) {
+                    info.jsHeap = {
+                        usedMB: Math.round(performance.memory.usedJSHeapSize / 1048576),
+                        totalMB: Math.round(performance.memory.totalJSHeapSize / 1048576),
+                        limitMB: Math.round(performance.memory.jsHeapSizeLimit / 1048576)
+                    };
+                }
+
+                if (Module.HEAPU8) {
+                    info.wasmMemoryMB = Math.round(Module.HEAPU8.buffer.byteLength / 1048576);
+                }
+
+                diagnosticLog('INFORMASI PERANGKAT', info);
+            }
+
+            window.addEventListener('error', function(event) {
+                diagnosticLog('JAVASCRIPT ERROR', {
+                    message: event.message,
+                    filename: event.filename,
+                    line: event.lineno,
+                    column: event.colno,
+                    stack: event.error && event.error.stack
+                });
+            });
+
+            window.addEventListener('unhandledrejection', function(event) {
+                diagnosticLog('UNHANDLED PROMISE REJECTION',
+                    event.reason && event.reason.stack
+                        ? event.reason.stack
+                        : String(event.reason)
+                );
+            });
+
+            window.addEventListener('load', function() {
+                diagnosticEnvironment();
+                diagnosticLog('HALAMAN SELESAI DIMUAT');
+            });
+            // END WHISPER_DIAGNOSTIC_PANEL
+
+
             var Module = {
                 print: printTextarea,
                 printErr: printTextarea,
@@ -252,7 +329,11 @@
                     printTextarea('js: ' + text);
                 },
                 monitorRunDependencies: function(left) {
-                }
+                },
+                onAbort: function(reason) {
+                    diagnosticLog('WHISPER ABORT', reason || 'Alasan tidak tersedia');
+                    diagnosticEnvironment();
+                },
             };
 
             // web audio context
@@ -655,5 +736,16 @@
             }
         </script>
         <script type="text/javascript" src="main.js"></script>
-    </body>
+    
+        <!-- WHISPER_DIAGNOSTIC_PANEL -->
+        <div style="margin:16px; padding:12px; border:2px solid #d97706; border-radius:8px;">
+            <h3>Whisper Diagnostic Log</h3>
+            <button onclick="document.getElementById('diagnostic-log').textContent = ''">
+                Bersihkan Log
+            </button>
+            <pre id="diagnostic-log" style="white-space:pre-wrap; overflow-wrap:anywhere; max-height:350px; overflow:auto; font-size:12px;"></pre>
+        </div>
+        <!-- END WHISPER_DIAGNOSTIC_PANEL -->
+
+</body>
 </html>
